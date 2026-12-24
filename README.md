@@ -150,18 +150,7 @@ fortune/
 
 项目提供多阶段构建的 Dockerfile，构建产物仅包含运行时所需文件，并以非 root 用户运行。
 
-```bash
-# 构建镜像
-docker build -t fortune .
-
-# 运行容器
-docker run -d \
-  --name fortune \
-  --env-file .env \
-  -p 3000:3000 \
-  --restart unless-stopped \
-  fortune
-```
+首次部署和后续更新统一参照 [支付与部署指南](docs/PAYMENTS.md#docker-与-nginx)。账本必须保存在持久卷中，更新前先核验并备份。
 
 容器默认监听 `0.0.0.0:3000`。如需部署到子路径（如 `/project/fortune/`），请在构建时或环境变量中设置 `NUXT_PUBLIC_SITE_URL`，并调整 `nuxt.config.ts` 中的 `app.baseURL` 后重新构建。
 

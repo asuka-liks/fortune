@@ -78,9 +78,7 @@ cd /root/askoutsider && git pull && export NVM_DIR="/root/.nvm" && . "$NVM_DIR/n
 > root 默认 Node 太旧，需要先加载 nvm
 
 **fortune 项目（算命应用）**：
-```bash
-cd /root/fortune && git pull && docker build -t fortune . && docker stop fortune && docker rm fortune && docker run -d --name fortune --env-file .env -p 3000:3000 --restart unless-stopped fortune
-```
+在 /root/fortune 按 [支付与部署指南](docs/PAYMENTS.md#docker-与-nginx) 更新。先核验并备份现有账本，再重建容器，保留 fortune-data 卷。
 > 修改 `nuxt.config.ts` 或 `Dockerfile` 时需要重建镜像
 
 **imitator 项目（模仿吵架大师）**：

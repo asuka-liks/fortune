@@ -4,7 +4,7 @@
 
 ## 业务规则
 
-- 1 元 1 次、9.9 元 12 次、20 元 30 次；金额和次数固定在服务端。
+- 1 元 1 次、9.9 元 12 次、19.9 元 30 次。金额和次数固定在服务端。
 - 每条完整 AI 回复消耗一次，追问也计次。每日同一来源 IP 免费 3 次，先用免费额度，再用已购额度。购买次数不过期。
 - 免登录，HttpOnly Cookie 标识额度账户；恢复码可用于换设备。数据库仅存恢复码和会话令牌的 SHA-256 摘要。首次购买前必须确认已保存恢复码。
 - 更换恢复码会撤销旧恢复码和所有旧会话。恢复码不恢复聊天记录，聊天记录仍在原浏览器 localStorage 中。
@@ -32,14 +32,43 @@ PAYMENT_TRUST_PROXY=true
 
 ## Docker 与 Nginx
 
-每次更新容器都必须使用同一个 `fortune-data` 命名卷。**不要直接使用 AGENTS.md 中未挂载数据卷的旧运行命令**。
+在 /root/fortune 中操作。每次更新容器都必须使用同一个 `fortune-data` 命名卷。先构建，再停机。首次部署使用下方首次部署命令。
 
 ```bash
+git pull --ff-only origin master
 docker build -t fortune .
+```
+
+**已有容器先核验并备份**。检查实际数据库路径和挂载，若未使用该卷、路径不一致或数据库缺失，停止更新。先停写并备份原数据库和 WAL/SHM 文件，迁移并验证新卷的数据、属主与读写权限后才可替换旧容器。不要用空卷覆盖已有账本。
+
+```bash
+docker inspect fortune --format '{{json .Mounts}}'
+docker exec fortune sh -c 'echo "$PAYMENT_DB_PATH" && test -s "$PAYMENT_DB_PATH"'
+```
+
+核实账本为 /app/.data/billing.sqlite 且卷名正确后，执行以下更新步骤。任一步失败都要停止并保留旧容器和备份。
+
+```bash
+backup="/root/fortune-billing-$(date +%Y%m%d-%H%M%S)"
+test "$(docker inspect fortune --format '{{range .Mounts}}{{if eq .Destination "/app/.data"}}{{.Name}}{{end}}{{end}}')" = fortune-data &&
+  mkdir -m 700 "$backup" &&
+  docker stop fortune &&
+  docker cp fortune:/app/.data/. "$backup/" &&
+  test -s "$backup/billing.sqlite" &&
+  docker rm fortune
+```
+
+**仅首次部署**时创建数据卷。
+
+```bash
 docker volume create fortune-data
-docker stop fortune
-docker rm fortune
+```
+
+首次部署或更新完成后启动，并检查健康接口、旧订单和余额。
+
+```bash
 docker run -d --name fortune --env-file .env -p 127.0.0.1:3000:3000 -v fortune-data:/app/.data --restart unless-stopped fortune
+curl -fsS http://127.0.0.1:3000/project/fortune/api/health
 ```
 
 若已有容器产生了支付数据，必须先备份、迁移到该卷，再替换容器。定期备份数据卷；备份时停止容器，复制卷内数据库及 WAL/SHM 文件后再启动，或使用 SQLite 在线备份工具。

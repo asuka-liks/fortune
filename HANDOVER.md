@@ -53,9 +53,7 @@ cd /root/askoutsider && git pull && export NVM_DIR="/root/.nvm" && . "$NVM_DIR/n
 
 ### fortune 项目
 
-```bash
-cd /root/fortune && git pull && docker build -t fortune . && docker stop fortune && docker rm fortune && docker run -d --name fortune --env-file .env -p 3000:3000 --restart unless-stopped fortune
-```
+在 /root/fortune 按 [支付与部署指南](docs/PAYMENTS.md#docker-与-nginx) 更新。先核验并备份现有账本，再重建容器，保留 fortune-data 卷。
 
 ### Nginx
 
