@@ -32,6 +32,7 @@
             <button
               class="ml-0.5 shrink-0 rounded p-2 text-[#738077] opacity-0 transition-opacity hover:text-[#a84637] group-hover:opacity-100 focus:opacity-100"
               :aria-label="`${t('chat.dismiss')} ${session.title}`"
+              :disabled="chatStore.streamingId === session.id"
               @click="handleDelete(session.id)"
             >
               <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -100,11 +101,9 @@ function cancelRename() {
 
 // ---- 删除 ----
 function handleDelete(id: string) {
+  const wasActive = chatStore.activeSessionId === id
   chatStore.deleteSession(id)
-  // 删除后若无活跃会话，自动新建
-  if (!chatStore.activeSession) {
-    chatStore.createSession()
-  }
+  if (wasActive) skillStore.deactivateSkill()
 }
 
 function handleSelectSession(id: string) {
@@ -114,7 +113,7 @@ function handleSelectSession(id: string) {
 }
 
 function handleNewChat() {
-  chatStore.createSession(skillStore.activeSkillId ?? undefined)
+  chatStore.activeSessionId = null
   skillStore.deactivateSkill()
   emit('selectSession')
 }

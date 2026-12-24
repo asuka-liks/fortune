@@ -4,7 +4,6 @@ import { generateUUID } from '~/utils/uuid'
 export function useChat() {
   const baseURL = useRuntimeConfig().app.baseURL
   const chatStore = useChatStore()
-  const skillStore = useSkillStore()
   const settingsStore = useSettingsStore()
   const localeStore = useLocaleStore()
   const { t } = useI18n()
@@ -38,11 +37,28 @@ export function useChat() {
       return
     }
 
-    if (!skillStore.activeSkillId) {
+    if (!session.skillId || !session.context) {
       chatStore.setError(t('error.selectSkill'))
       return
     }
 
+    if (!chatStore.beginStream(session.id)) return
+    abortController = new AbortController()
+    chatStore.setError(null)
+    try {
+      await streamReply(session, text, abortController.signal)
+    } catch (err: unknown) {
+      if (chatStore.activeSessionId === session.id && !(err instanceof Error && err.name === 'AbortError')) {
+        chatStore.setError(err instanceof Error ? err.message : t('error.retry'))
+      }
+    } finally {
+      chatStore.endStream()
+      abortController = null
+      await fetchQuota()
+    }
+  }
+
+  async function streamReply(session: import('~/types/chat').ChatSession, text: string, signal: AbortSignal) {
     const lastAssistant = session.messages.at(-1)
     const lastUser = session.messages.at(-2)
     const retry = lastAssistant?.role === 'assistant' && lastAssistant.content === '' &&
@@ -50,10 +66,8 @@ export function useChat() {
 
     // 同一条未完成的解读复用原请求号，以免一人付重复核销。
     await fetchQuota()
-    if (remainingQuota.value <= 0 && !retry) {
-      chatStore.setError(t('error.quotaExhausted'))
-      return
-    }
+    if (signal.aborted || !chatStore.sessions.some(s => s.id === session.id)) return
+    if (remainingQuota.value <= 0 && !retry) throw new Error(t('error.quotaExhausted'))
 
     // 添加用户消息
     const userMsg: ChatMessage = retry ? lastUser : {
@@ -63,11 +77,9 @@ export function useChat() {
       timestamp: Date.now(),
     }
     if (!retry) chatStore.addMessage(session.id, userMsg)
-    chatStore.setStreaming(true)
-    chatStore.setError(null)
 
     // 创建 AI 消息占位
-    const assistantMsg: ChatMessage = {
+    const assistantMsg: ChatMessage = retry ? lastAssistant : {
       id: generateUUID(),
       role: 'assistant',
       content: '',
@@ -76,7 +88,7 @@ export function useChat() {
     if (!retry) chatStore.addMessage(session.id, assistantMsg)
 
     // 构建请求体
-    const context = { ...skillStore.skillContext }
+    const context = session.context
 
     // 过滤掉空的 AI 占位消息（内容为空的就是刚添加的占位）
     const messages = session.messages
@@ -86,24 +98,19 @@ export function useChat() {
         content: m.content,
       }))
 
-    abortController = new AbortController()
-
     try {
       const response = await fetch(`${baseURL}api/fortune/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: userMsg.id,
-          skillId: skillStore.activeSkillId,
-          context: {
-            ...context,
-            // 如果 skill prompt 有独立解析逻辑，这里传原始 context
-          },
+          skillId: session.skillId,
+          context,
           messages,
           provider: settingsStore.preferredProvider,
           locale: localeStore.locale,
         }),
-        signal: abortController.signal,
+        signal,
       })
 
       if (!response.ok) {
@@ -148,7 +155,7 @@ export function useChat() {
               // 成功完成，本地扣减一次配额（服务端已扣，客户端同步）
               return
             }
-            chatStore.appendToLastAssistantMessage(content)
+            chatStore.appendReply(session.id, assistantMsg.id, content)
           }
           // 忽略 event:, id:, retry: 等行
         }
@@ -160,31 +167,21 @@ export function useChat() {
         if (content.startsWith('__ERROR__:')) throw new Error(content.slice(10))
         if (content === '__DONE__') return
         else {
-          chatStore.appendToLastAssistantMessage(content)
+          chatStore.appendReply(session.id, assistantMsg.id, content)
         }
       }
       throw new Error(t('error.retry'))
-    } catch (err: any) {
-      if (err.name === 'AbortError') {
-        // 用户主动停止，移除空的 AI 消息
-        const lastMsg = session.messages[session.messages.length - 1]
-        if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.content) {
-          session.messages.pop()
-        }
-      } else {
-        chatStore.setError(err.message || t('error.retry'))
+    } catch (error) {
+      if (signal.aborted && session.messages.at(-1)?.id === assistantMsg.id && !session.messages.at(-1)?.content) {
+        session.messages.pop()
       }
-    } finally {
-      chatStore.setStreaming(false)
-      abortController = null
-      await fetchQuota()
+      throw error
     }
   }
 
   /** 停止生成 */
   function stopGeneration() {
     abortController?.abort()
-    abortController = null
   }
 
   return {

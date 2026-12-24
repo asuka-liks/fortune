@@ -8,7 +8,8 @@ export function useChatPersistence() {
   /** 保存当前所有会话到 localStorage */
   function save() {
     try {
-      const data = JSON.stringify(chatStore.sessions)
+      const data = JSON.stringify(chatStore.sessions.map(({ context, ...session }) =>
+        session.rememberContext ? { ...session, context } : session))
       localStorage.setItem(STORAGE_KEY, data)
     } catch {
       // localStorage 可能已满或不可用

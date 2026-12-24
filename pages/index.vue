@@ -11,6 +11,10 @@
           <span class="eyebrow">{{ locale === 'en' ? 'PREPARE YOUR READING' : '开始解读前' }}</span>
           <button class="quiet-button" @click="skillStore.deactivateSkill()">← {{ locale === 'en' ? 'All methods' : '返回选择' }}</button>
         </div>
+      <label class="mb-4 flex items-start gap-2 text-xs leading-5 text-[#52615b]">
+        <input v-model="rememberContext" class="mt-1" type="checkbox">
+        {{ locale === 'en' ? 'Save form details on this device for follow-ups after reload. Delete the chat to remove them.' : '在本机保存表单资料，刷新后可继续追问。删除对话即可移除资料。' }}
+      </label>
       <BaZiForm
         v-if="skillStore.activeSkillId === 'bazi'"
         @submit="handleSkillSubmit"
@@ -37,9 +41,10 @@
     <!-- 聊天容器 -->
     <ChatContainer v-else
       :messages="chatStore.messages"
-      :is-streaming="chatStore.isStreaming"
+      :key="chatStore.activeSessionId ?? 'empty'"
+      :is-streaming="chatStore.isStreaming && chatStore.streamingId === chatStore.activeSessionId"
       :error="chatStore.error"
-      :can-chat="!!skillStore.activeSkillId && skillStore.isSkillReady"
+      :can-chat="!!chatStore.activeSession?.context && (!chatStore.isStreaming || chatStore.streamingId === chatStore.activeSessionId)"
       :skill-name="activeSkillName"
       :remaining-quota="remainingQuota"
       :quota-total="quotaTotal"
@@ -72,14 +77,19 @@ watch(
 
 const { t, locale } = useI18n()
 const choosingAgain = ref(false)
+const rememberContext = ref(false)
 
 const showSelection = computed(() => choosingAgain.value || (!skillStore.activeSkillId && chatStore.messages.length === 0))
 
-watch(() => chatStore.activeSessionId, () => { choosingAgain.value = false })
+watch(() => chatStore.activeSessionId, () => {
+  choosingAgain.value = false
+  chatStore.setError(null)
+})
 
 const activeSkillName = computed(() => {
-  if (!skillStore.activeSkillId) return undefined
-  return t(`skill.${skillStore.activeSkillId}.name`)
+  const id = chatStore.activeSession?.skillId
+  if (!id) return undefined
+  return t(`skill.${id}.name`)
 })
 
 // 是否显示技能表单：已选技能但尚未就绪
@@ -107,7 +117,13 @@ const autoStartKeys: Record<string, string> = {
 
 function handleSkillSubmit(context: Record<string, string>) {
   // 提交表单时才新建会话
-  chatStore.createSession(skillStore.activeSkillId!)
+  if (chatStore.isStreaming) {
+    window.alert(locale.value === 'en' ? 'Wait for the current reading to finish.' : '请等待当前解读完成再提交。')
+    return
+  }
+  const name = t(`skill.${skillStore.activeSkillId}.name`)
+  chatStore.createSession(skillStore.activeSkillId!, context, name, rememberContext.value)
+  rememberContext.value = false
   for (const [key, value] of Object.entries(context)) {
     skillStore.setContext(key, value)
   }

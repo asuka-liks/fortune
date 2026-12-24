@@ -1,12 +1,13 @@
 import { defineStore } from 'pinia'
 import type { ChatMessage, ChatSession } from '~/types/chat'
-import { useLocaleStore } from './locale.store'
-import { generateUUID } from '~/utils/uuid'
+import { computed, ref } from 'vue'
+import { generateUUID } from '../utils/uuid.ts'
 
 export const useChatStore = defineStore('chat', () => {
   const sessions = ref<ChatSession[]>([])
   const activeSessionId = ref<string | null>(null)
-  const isStreaming = ref(false)
+  const streamingId = ref<string | null>(null)
+  const isStreaming = computed(() => streamingId.value !== null)
   const error = ref<string | null>(null)
 
   const activeSession = computed(() =>
@@ -15,14 +16,10 @@ export const useChatStore = defineStore('chat', () => {
 
   const messages = computed(() => activeSession.value?.messages ?? [])
 
-  function createSession(skillId?: string): ChatSession {
+  function createSession(skillId: ChatSession['skillId'], context: Record<string, string>, title: string, rememberContext: boolean) {
     const id = generateUUID()
-    const localeStore = useLocaleStore()
-    const defaultTitle = localeStore.locale === 'en' ? 'New Chat' : '新对话'
     const session: ChatSession = {
-      id,
-      title: defaultTitle,
-      skillId: skillId ?? null,
+      id, title, skillId, context: { ...context }, rememberContext,
       messages: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -40,13 +37,10 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function appendToLastAssistantMessage(token: string) {
-    const session = activeSession.value
-    if (!session) return
-    const lastMsg = session.messages[session.messages.length - 1]
-    if (lastMsg && lastMsg.role === 'assistant') {
-      lastMsg.content += token
-    }
+  function appendReply(sessionId: string, messageId: string, token: string) {
+    const session = sessions.value.find(s => s.id === sessionId)
+    const target = session?.messages.find(m => m.id === messageId)
+    if (target?.role === 'assistant') target.content += token
   }
 
   function renameSession(sessionId: string, title: string) {
@@ -69,8 +63,14 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function setStreaming(val: boolean) {
-    isStreaming.value = val
+  function beginStream(id: string) {
+    if (streamingId.value) return false
+    streamingId.value = id
+    return true
+  }
+
+  function endStream() {
+    streamingId.value = null
   }
 
   function setError(val: string | null) {
@@ -86,11 +86,13 @@ export const useChatStore = defineStore('chat', () => {
     messages,
     createSession,
     addMessage,
-    appendToLastAssistantMessage,
+    appendReply,
     renameSession,
     deleteSession,
     clearCurrentSession,
-    setStreaming,
+    streamingId,
+    beginStream,
+    endStream,
     setError,
   }
 })
