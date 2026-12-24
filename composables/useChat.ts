@@ -1,5 +1,7 @@
 import type { ChatMessage } from '~/types/chat'
 import { generateUUID } from '~/utils/uuid'
+import { useBillingStore } from '~/stores/billing.store'
+import { chatWindow } from '~/utils/chatWindow'
 
 export function useChat() {
   const baseURL = useRuntimeConfig().app.baseURL
@@ -10,23 +12,11 @@ export function useChat() {
 
   let abortController: AbortController | null = null
 
-  // 配额状态
-  const remainingQuota = ref(0)
-  const quotaTotal = ref(5)
-  const isQuotaExhausted = computed(() => remainingQuota.value <= 0)
-
-  /** 从服务端查询当前 IP 的剩余对话次数 */
-  async function fetchQuota(): Promise<void> {
-    try {
-      const res = await fetch(`${baseURL}api/fortune/quota`, { cache: 'no-store' })
-      if (res.ok) {
-        const data = await res.json()
-        remainingQuota.value = data.remaining
-        quotaTotal.value = data.total
-      }
-    } catch {
-      remainingQuota.value = 0
-    }
+  const billing = useBillingStore()
+  const remainingQuota = computed(() => billing.overview?.quota.remaining ?? 0)
+  const quotaTotal = computed(() => billing.overview?.quota.total ?? 0)
+  async function fetchQuota() {
+    await billing.refresh(baseURL, true).catch(() => {})
   }
 
   /** 发送消息并接收流式回复 */
@@ -59,9 +49,8 @@ export function useChat() {
   }
 
   async function streamReply(session: import('~/types/chat').ChatSession, text: string, signal: AbortSignal) {
-    await fetchQuota()
+    if (text.length > 10000) throw new Error(localeStore.locale === 'en' ? 'Limit each message to 10,000 characters.' : '每条消息最多 10000 字。')
     if (signal.aborted || !chatStore.sessions.some(s => s.id === session.id)) return
-    if (remainingQuota.value <= 0) throw new Error(t('error.quotaExhausted'))
 
     // 添加用户消息
     const userMsg: ChatMessage = {
@@ -84,14 +73,7 @@ export function useChat() {
     // 构建请求体
     const context = session.context
 
-    // 过滤掉空的 AI 占位消息（内容为空的就是刚添加的占位）
-    const messages = session.messages
-      .filter(m => !(m.role === 'assistant' && m.content === ''))
-      .map(m => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-      }))
-
+    const messages = chatWindow(session.messages)
     session.pendingReading = { requestId: userMsg.id, replyId: assistantMsg.id }
     try {
       const response = await fetch(`${baseURL}api/fortune/chat`, {
@@ -114,7 +96,6 @@ export function useChat() {
       }
       if (!response.ok) {
         if (response.status === 402) {
-          remainingQuota.value = 0
           throw new Error(t('error.quotaExhausted'))
         }
         const errText = await response.text()
@@ -224,7 +205,5 @@ export function useChat() {
     recovering,
     remainingQuota,
     quotaTotal,
-    isQuotaExhausted,
-    fetchQuota,
   }
 }

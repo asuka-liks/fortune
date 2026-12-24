@@ -1,6 +1,6 @@
 <template>
   <div class="flex h-full flex-col">
-    <PaymentPanel :remaining-quota="remainingQuota" @changed="fetchQuota" />
+    <PaymentPanel />
     <div v-if="showSelection" class="page-stage">
       <EmptyState @select="handleSelectSkill" />
     </div>
@@ -69,21 +69,8 @@
 <script setup lang="ts">
 const chatStore = useChatStore()
 const skillStore = useSkillStore()
-const { sendMessage, stopGeneration, recoverReading, recovering, remainingQuota, quotaTotal, fetchQuota } = useChat()
-const { load, save } = useChatPersistence()
-
-// 初始化：恢复历史会话到侧边栏
-onMounted(() => {
-  load()
-  fetchQuota()
-})
-
-// 自动保存
-watch(
-  () => chatStore.sessions,
-  () => save(),
-  { deep: true },
-)
+const { sendMessage, stopGeneration, recoverReading, recovering, remainingQuota, quotaTotal } = useChat()
+useChatPersistence()
 
 const { t, locale } = useI18n()
 const choosingAgain = ref(false)

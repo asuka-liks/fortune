@@ -85,6 +85,18 @@ export function matchingPackages(product: Product) {
 
 export async function onePayPackages(key: string) { return matchingPackages(await request<Product>('product', key)) }
 
+// 仅缓存展示用的套餐，提交订单时仍向平台核实当前价格和次数。
+let cachedProducts: { key: string; expires: number; value: ReturnType<typeof onePayPackages> } | undefined
+export function displayPackages(key: string, now = Date.now()) {
+  if (cachedProducts?.key === key && now < cachedProducts.expires) return cachedProducts.value
+  const value = onePayPackages(key).catch(error => {
+    if (cachedProducts?.value === value) cachedProducts = undefined
+    throw error
+  })
+  cachedProducts = { key, expires: now + 60_000, value }
+  return value
+}
+
 export function onePayCallbackUrl(origin: string, registeredUrl: string) {
   const callback = new URL(registeredUrl)
   if (callback.protocol !== 'https:' || callback.username || callback.password) throw new BillingError('支付宝回跳地址配置无效', 503)

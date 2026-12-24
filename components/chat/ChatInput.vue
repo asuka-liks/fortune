@@ -22,6 +22,7 @@
         :disabled="disabled || isQuotaExhausted"
         :placeholder="isQuotaExhausted ? t('chat.quotaExhaustedShort') : placeholder"
         :aria-label="t('chat.inputPlaceholder')"
+        maxlength="10000"
         rows="1"
         class="min-w-0 flex-1 disabled:opacity-50"
         :style="{ maxHeight: '120px' }"

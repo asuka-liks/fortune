@@ -1,6 +1,6 @@
 import { PACKAGES } from '../../services/billing/ledger'
 import { paymentConfig } from '../../services/billing/epay'
-import { onePayBalance, onePayConfig, onePayPackages } from '../../services/billing/onepay'
+import { onePayBalance, onePayConfig, displayPackages } from '../../services/billing/onepay'
 import { currentWallet, ledger, noStore, requestIp } from '../../services/billing/http'
 
 export default defineEventHandler(async (event) => {
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   let alipayPackages: string[] = []
   if (onepay) {
     const [products, balance] = await Promise.allSettled([
-      process.env.PAYMENTS_ENABLED === 'true' ? onePayPackages(onepay.key) : Promise.resolve({}),
+      process.env.PAYMENTS_ENABLED === 'true' ? displayPackages(onepay.key) : Promise.resolve({}),
       wallet ? onePayBalance(onepay.key, wallet.id) : Promise.resolve(0),
     ])
     if (products.status === 'fulfilled') alipayPackages = Object.keys(products.value)

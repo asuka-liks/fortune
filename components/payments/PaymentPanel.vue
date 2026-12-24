@@ -3,11 +3,14 @@
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
       <span>{{ copy.free }} {{ overview?.quota.free ?? '—' }} <span class="mx-1 text-[#a9aea4]">/</span> {{ copy.paid }} {{ overview?.quota.paid ?? '—' }}</span>
       <div class="flex flex-wrap items-center gap-x-4">
-        <button class="min-h-8" :disabled="busy" @click="run(async () => { await refresh(); emit('changed') })">{{ copy.refreshBalance }}</button>
+        <button class="min-h-8" :disabled="busy" @click="run(async () => { await refresh() })">{{ copy.refreshBalance }}</button>
         <button class="min-h-8 font-semibold" :disabled="busy" @click="openShop">{{ copy.buy }}</button>
         <button class="min-h-8" @click="openRestore">{{ copy.restore }}</button>
       </div>
     </div>
+    <p v-if="billing.unavailable || overview?.onePayUnavailable" class="text-xs text-[#843428]" role="status">
+      {{ billing.unavailable ? copy.failed : copy.onePayUnavailable }}
+    </p>
     <p v-if="activeOrder" class="mt-2 text-xs text-gray-600" role="status">
       {{ orderStatus === 'paid' ? copy.received : orderStatus === 'refunded' ? copy.refunded : copy.pending }}
       <button class="ml-2 underline" :disabled="checking" @click="checkOrder">{{ copy.check }}</button>
@@ -45,7 +48,7 @@
           <a :href="onePayCheckout.appUrl" class="block w-full bg-[#a84637] py-3 text-center font-medium text-white">{{ copy.openAlipay }}</a>
           <a :href="onePayCheckout.qrUrl" target="_blank" rel="noopener noreferrer" class="block text-center text-[#a84637] underline">{{ copy.openQrPage }}</a>
           <button class="min-h-11 w-full border border-[#1c302d] py-3 text-[#1c302d] disabled:opacity-50" :disabled="busy"
-            @click="run(async () => { await refresh(); emit('changed') })">{{ copy.refreshBalance }}</button>
+            @click="run(async () => { await refresh() })">{{ copy.refreshBalance }}</button>
           <button class="min-h-11 text-[#a84637] underline" @click="onePayCheckout = null">{{ copy.back }}</button>
         </div>
         <div v-else class="space-y-4">
@@ -98,15 +101,12 @@
 </template>
 
 <script setup lang="ts">
-interface Overview {
-  enabled: boolean; hasWallet: boolean; recoverySaved: boolean
-  channels: { wxpay: boolean; alipayPackages: string[] }; onePayUnavailable: boolean
-  quota: { free: number; paid: number; xiaodou: number; onepay: number }
-  packages: { id: string; amountFen: number; credits: number }[]
-  orders: { id: string; amountFen: number; credits: number; status: string; createdAt: number }[]
-}
-const props = defineProps<{ remainingQuota?: number; orderId?: string; returnedFromPayment?: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
+import { storeToRefs } from 'pinia'
+import { useBillingStore } from '~/stores/billing.store'
+
+const props = defineProps<{ orderId?: string; returnedFromPayment?: boolean }>()
+const billing = useBillingStore()
+const { overview } = storeToRefs(billing)
 const base = useRuntimeConfig().app.baseURL
 const localeStore = useLocaleStore()
 const copy = computed(() => localeStore.locale === 'en' ? {
@@ -154,7 +154,6 @@ const copy = computed(() => localeStore.locale === 'en' ? {
   alipayCheckoutHelp: '用支付宝扫描下方二维码，或在当前设备打开支付宝。付款后返回本站刷新余额。',
   alipayQrTitle: '支付宝付款二维码', openAlipay: '打开支付宝', openQrPage: '单独打开二维码页面',
 })
-const overview = ref<Overview | null>(null)
 const show = ref(false), restoring = ref(false), busy = ref(false), checking = ref(false)
 const error = ref(''), newCode = ref(''), restoreCode = ref(''), savedCheck = ref(false), copied = ref(false)
 const grantCredits = ref(0), grantRecoveryCode = ref('')
@@ -177,8 +176,9 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!response.ok) throw new Error(data.message || copy.value.failed)
   return data as T
 }
-async function refresh() {
-  overview.value = await api<Overview>('api/billing/overview')
+async function refresh(force = false) {
+  await billing.refresh(base, force)
+  if (!overview.value) return
   if (onePayCheckout.value && overview.value.quota.onepay > onePayCheckout.value.balanceBefore) onePayConfirmed.value = true
   if (channel.value === 'alipay' && !overview.value.channels.alipayPackages.includes(selected.value) &&
       overview.value.channels.wxpay && inWeChat.value) channel.value = 'wxpay'
@@ -187,9 +187,8 @@ async function action(body: Record<string, string>) {
   const result = await api<{ recoveryCode: string | null; saved: boolean; grantedCredits?: number }>('api/billing/account', body)
   if (result.recoveryCode) { newCode.value = result.recoveryCode; savedCheck.value = false; copied.value = false }
   if (result.grantedCredits) {
-    try { await refresh() } catch { error.value = copy.value.refreshAfterGrant }
-  } else await refresh()
-  emit('changed')
+    try { await refresh(true) } catch { error.value = copy.value.refreshAfterGrant }
+  } else await refresh(true)
   return result
 }
 async function run(task: () => Promise<void>) {
@@ -271,12 +270,11 @@ async function checkOrder() {
     const result = await api<{ status: string }>(`api/payments/orders/${encodeURIComponent(activeOrder.value)}`)
     orderStatus.value = result.status; error.value = ''
     if (result.status !== 'pending') {
-      sessionStorage.removeItem('fortune-payment-order'); await refresh(); emit('changed')
+      sessionStorage.removeItem('fortune-payment-order'); await refresh(true)
     }
   } catch (e) { error.value = e instanceof Error ? e.message : copy.value.failed }
   finally { checking.value = false }
 }
-watch(() => props.remainingQuota, () => { refresh().catch(() => {}) })
 watch(show, visible => { if (!visible) onePayCheckout.value = null })
 onMounted(async () => {
   inWeChat.value = /MicroMessenger/i.test(navigator.userAgent)
@@ -289,10 +287,10 @@ onMounted(async () => {
   timer = setInterval(() => {
     if (document.hidden) return
     if (onePayCheckout.value && checkoutPollCount++ < 80) {
-      void refresh().then(() => emit('changed')).catch(() => {})
+      void refresh().catch(() => {})
     } else if (activeOrder.value && orderStatus.value === 'pending' && pollCount++ < 40) void checkOrder()
     else if (props.returnedFromPayment && pollCount++ < 12) {
-      void refresh().then(() => emit('changed')).catch(() => {})
+      void refresh().catch(() => {})
     }
   }, 15_000)
 })
