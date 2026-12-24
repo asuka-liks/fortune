@@ -29,6 +29,7 @@ export interface ChatSession {
   skillId: import('./skill').SkillId
   context?: Record<string, string>
   rememberContext: boolean
+  pendingReading?: { requestId: string; replyId: string }
   messages: ChatMessage[]
   createdAt: number
   updatedAt: number

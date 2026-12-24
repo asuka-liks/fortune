@@ -42,7 +42,7 @@ export function useChat() {
       return
     }
 
-    if (!chatStore.beginStream(session.id)) return
+    if (session.pendingReading || !chatStore.beginStream(session.id)) return
     abortController = new AbortController()
     chatStore.setError(null)
     try {
@@ -59,33 +59,27 @@ export function useChat() {
   }
 
   async function streamReply(session: import('~/types/chat').ChatSession, text: string, signal: AbortSignal) {
-    const lastAssistant = session.messages.at(-1)
-    const lastUser = session.messages.at(-2)
-    const retry = lastAssistant?.role === 'assistant' && lastAssistant.content === '' &&
-      lastUser?.role === 'user' && lastUser.content === text
-
-    // 同一条未完成的解读复用原请求号，以免一人付重复核销。
     await fetchQuota()
     if (signal.aborted || !chatStore.sessions.some(s => s.id === session.id)) return
-    if (remainingQuota.value <= 0 && !retry) throw new Error(t('error.quotaExhausted'))
+    if (remainingQuota.value <= 0) throw new Error(t('error.quotaExhausted'))
 
     // 添加用户消息
-    const userMsg: ChatMessage = retry ? lastUser : {
+    const userMsg: ChatMessage = {
       id: generateUUID(),
       role: 'user',
       content: text,
       timestamp: Date.now(),
     }
-    if (!retry) chatStore.addMessage(session.id, userMsg)
+    chatStore.addMessage(session.id, userMsg)
 
     // 创建 AI 消息占位
-    const assistantMsg: ChatMessage = retry ? lastAssistant : {
+    const assistantMsg: ChatMessage = {
       id: generateUUID(),
       role: 'assistant',
       content: '',
       timestamp: Date.now(),
     }
-    if (!retry) chatStore.addMessage(session.id, assistantMsg)
+    chatStore.addMessage(session.id, assistantMsg)
 
     // 构建请求体
     const context = session.context
@@ -98,6 +92,7 @@ export function useChat() {
         content: m.content,
       }))
 
+    session.pendingReading = { requestId: userMsg.id, replyId: assistantMsg.id }
     try {
       const response = await fetch(`${baseURL}api/fortune/chat`, {
         method: 'POST',
@@ -113,6 +108,10 @@ export function useChat() {
         signal,
       })
 
+      if (response.headers.get('X-Reading-Mode') === 'local' ||
+        (response.status >= 400 && response.status < 500 && response.status !== 409)) {
+        delete session.pendingReading
+      }
       if (!response.ok) {
         if (response.status === 402) {
           remainingQuota.value = 0
@@ -150,9 +149,10 @@ export function useChat() {
             // 空行 = 事件结束，flush 积累的 data 行
             const content = sseDataLines.join('\n')
             sseDataLines.length = 0
+            if (content === '__NOT_CHARGED__') { delete session.pendingReading; continue }
             if (content.startsWith('__ERROR__:')) throw new Error(content.slice(10))
             if (content === '__DONE__') {
-              // 成功完成，本地扣减一次配额（服务端已扣，客户端同步）
+              delete session.pendingReading
               return
             }
             chatStore.appendReply(session.id, assistantMsg.id, content)
@@ -165,18 +165,51 @@ export function useChat() {
       if (sseDataLines.length > 0) {
         const content = sseDataLines.join('\n')
         if (content.startsWith('__ERROR__:')) throw new Error(content.slice(10))
-        if (content === '__DONE__') return
+        if (content === '__DONE__') { delete session.pendingReading; return }
         else {
           chatStore.appendReply(session.id, assistantMsg.id, content)
         }
       }
       throw new Error(t('error.retry'))
-    } catch (error) {
-      if (signal.aborted && session.messages.at(-1)?.id === assistantMsg.id && !session.messages.at(-1)?.content) {
-        session.messages.pop()
+    } finally {
+      if (!session.pendingReading && !session.messages.find(m => m.id === assistantMsg.id)?.content) {
+        session.messages = session.messages.filter(m => m.id !== assistantMsg.id)
       }
-      throw error
     }
+  }
+
+  const recovering = ref(false)
+  async function recoverReading() {
+    const session = chatStore.activeSession
+    const pending = session?.pendingReading
+    if (!session || !pending || recovering.value || chatStore.isStreaming) return
+    recovering.value = true
+    chatStore.setError(null)
+    const en = localeStore.locale === 'en'
+    try {
+      const res = await fetch(baseURL + 'api/fortune/recover', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: pending.requestId }),
+      })
+      const data = await res.json()
+      if (res.status === 401 || data.status === 'missing') {
+        throw new Error(en ? 'No reading found. Check your credit account.' : '查不到本次解读，请确认是否已恢复原额度账户。')
+      }
+      if (data.status === 'failed' || data.status === 'expired') {
+        delete session.pendingReading
+        throw new Error(data.status === 'failed' ? (en ? 'Not charged.' : '本次未扣次数。') :
+          (en ? 'The recovery window has ended.' : '解读正文已到期清理。'))
+      }
+      if (!res.ok || data.status !== 'delivered' || !data.content) {
+        throw new Error(en ? 'Still pending. Check again later.' : '暂未确认，请稍后再次查询。')
+      }
+      const reply = session.messages.find(m => m.id === pending.replyId && m.role === 'assistant')
+      if (reply) reply.content = data.content
+      delete session.pendingReading
+      await fetchQuota()
+    } catch (error) {
+      if (chatStore.activeSessionId === session.id) chatStore.setError(error instanceof Error ? error.message : t('error.retry'))
+    } finally { recovering.value = false }
   }
 
   /** 停止生成 */
@@ -187,6 +220,8 @@ export function useChat() {
   return {
     sendMessage,
     stopGeneration,
+    recoverReading,
+    recovering,
     remainingQuota,
     quotaTotal,
     isQuotaExhausted,

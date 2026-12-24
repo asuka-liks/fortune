@@ -135,11 +135,11 @@ export function confirmedConsumption(value: Consumption, id: string) {
 }
 
 /** 网络或平台状态不明时，只使用已保存的原编号重试或查询。 */
-export async function settleOnePayConsumption(key: string, walletId: string, id: string, submitted = false): Promise<'confirmed' | 'failed' | 'pending'> {
+export async function settleOnePayConsumption(key: string, walletId: string, id: string): Promise<'confirmed' | 'failed' | 'pending'> {
   let value: Consumption
-  try { value = submitted ? await onePayConsumption(key, walletId, id) : await onePayConsume(key, walletId, id) }
+  try { value = await onePayConsume(key, walletId, id) }
   catch {
-    try { value = submitted ? await onePayConsume(key, walletId, id) : await onePayConsumption(key, walletId, id) }
+    try { value = await onePayConsumption(key, walletId, id) }
     catch { return 'pending' }
   }
   if (confirmedConsumption(value, id)) return 'confirmed'

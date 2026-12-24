@@ -55,7 +55,6 @@ const props = defineProps<{
   placeholder?: string
   remainingQuota: number
   quotaTotal: number
-  allowRetry: boolean
 }>()
 
 const emit = defineEmits<{
@@ -68,7 +67,7 @@ const { t } = useI18n()
 const inputText = ref('')
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 
-const isQuotaExhausted = computed(() => props.remainingQuota <= 0 && !props.allowRetry)
+const isQuotaExhausted = computed(() => props.remainingQuota <= 0)
 
 function handleSubmit(e?: Event) {
   if (e && (e as KeyboardEvent).shiftKey) return // Shift+Enter 换行

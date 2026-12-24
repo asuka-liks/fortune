@@ -39,12 +39,21 @@
     </div>
 
     <!-- 聊天容器 -->
-    <ChatContainer v-else
+    <template v-else>
+    <div v-if="chatStore.activeSession?.pendingReading && !chatStore.isStreaming" class="mx-4 flex flex-wrap items-center gap-4 text-sm" role="status">
+      <button class="quiet-button font-semibold" :disabled="recovering" @click="recoverReading">
+        {{ locale === 'en' ? 'Recover reading (no new charge)' : '恢复本次解读（不会再次扣费）' }}
+      </button>
+      <button class="quiet-button" :disabled="recovering" @click="dismissPending">
+        {{ locale === 'en' ? 'Dismiss' : '放弃恢复' }}
+      </button>
+    </div>
+    <ChatContainer
       :messages="chatStore.messages"
       :key="chatStore.activeSessionId ?? 'empty'"
       :is-streaming="chatStore.isStreaming && chatStore.streamingId === chatStore.activeSessionId"
       :error="chatStore.error"
-      :can-chat="!!chatStore.activeSession?.context && (!chatStore.isStreaming || chatStore.streamingId === chatStore.activeSessionId)"
+      :can-chat="!!chatStore.activeSession?.context && !chatStore.activeSession.pendingReading && (!chatStore.isStreaming || chatStore.streamingId === chatStore.activeSessionId)"
       :skill-name="activeSkillName"
       :remaining-quota="remainingQuota"
       :quota-total="quotaTotal"
@@ -53,13 +62,14 @@
       @change-skill="handleChangeSkill"
       @dismiss-error="chatStore.setError(null)"
     />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 const chatStore = useChatStore()
 const skillStore = useSkillStore()
-const { sendMessage, stopGeneration, remainingQuota, quotaTotal, fetchQuota } = useChat()
+const { sendMessage, stopGeneration, recoverReading, recovering, remainingQuota, quotaTotal, fetchQuota } = useChat()
 const { load, save } = useChatPersistence()
 
 // 初始化：恢复历史会话到侧边栏
@@ -136,6 +146,14 @@ function handleSkillSubmit(context: Record<string, string>) {
 
 async function handleSend(text: string) {
   await sendMessage(text)
+}
+
+function dismissPending() {
+  const session = chatStore.activeSession
+  if (session && window.confirm(locale.value === 'en' ? 'Remove the recovery link? This does not reverse a charge.' : '确定移除本次恢复入口？已扣的次数不会自动退回。')) {
+    delete session.pendingReading
+    chatStore.setError(null)
+  }
 }
 
 function handleStop() {

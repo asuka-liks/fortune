@@ -2,7 +2,7 @@ import { marked, type Token, type Tokens } from 'marked'
 import { h, type VNodeChild } from 'vue'
 
 // 仅用固定的 Vue 节点展示内容，原始 HTML 和未识别的语法由 Vue 作为文本转义。
-function nodes(tokens: Token[]): VNodeChild[] {
+function nodes(tokens: Token[] = []): VNodeChild[] {
   return tokens.map((token): VNodeChild => {
     switch (token.type) {
       case 'space': case 'def': return null

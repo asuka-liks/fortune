@@ -80,6 +80,10 @@ test('构建产物的匿名账户、下单、签名通知和额度查询', { tim
   assert.match(created.data.recoveryCode, /^[A-F0-9-]{53}$/)
   const cookie = created.response.headers.get('set-cookie')?.split(';')[0]
   assert.ok(cookie)
+  const lookup = { requestId: randomUUID() }
+  assert.equal((await api('/fortune/recover', lookup)).response.status, 401)
+  assert.equal((await api('/fortune/recover', { requestId: 'invalid' }, cookie)).response.status, 400)
+  assert.equal((await api('/fortune/recover', lookup, cookie)).data.status, 'missing')
   const premature = await api('/payments/orders', orderBody('single'), cookie)
   assert.equal(premature.response.status, 400)
   assert.equal((await api('/billing/account', { action: 'confirm' }, cookie)).response.status, 200)
