@@ -1,6 +1,6 @@
 <template>
   <div class="flex h-full flex-col">
-    <PaymentPanel />
+    <PaymentPanel ref="paymentPanel" />
     <div v-if="showSelection" class="page-stage">
       <EmptyState @select="handleSelectSkill" />
     </div>
@@ -14,6 +14,10 @@
       <label class="mb-4 flex items-start gap-2 text-xs leading-5 text-[#52615b]">
         <input v-model="rememberContext" class="mt-1" type="checkbox">
         {{ locale === 'en' ? 'Save form details on this device for follow-ups after reload. Delete the chat to remove them.' : '在本机保存表单资料，刷新后可继续追问。删除对话即可移除资料。' }}
+      </label>
+      <label class="mb-4 flex items-start gap-2 text-xs leading-5 text-[#52615b]">
+        <input v-model="shareKnowledge" class="mt-1" type="checkbox">
+        {{ locale === 'en' ? 'Allow AI to extract redacted knowledge suggestions from this conversation for manual review. Personal details may remain.' : '允许 AI 从本次对话中整理脱敏知识建议，供人工审核。自动脱敏可能有遗漏。' }}
       </label>
       <BaZiForm
         v-if="skillStore.activeSkillId === 'bazi'"
@@ -40,7 +44,7 @@
 
     <!-- 聊天容器 -->
     <template v-else>
-    <div v-if="chatStore.activeSession?.pendingReading && !chatStore.isStreaming" class="mx-4 flex flex-wrap items-center gap-4 text-sm" role="status">
+      <div v-if="chatStore.activeSession?.pendingReading && !chatStore.isStreaming" class="mx-4 flex flex-wrap items-center gap-4 text-sm" role="status">
       <button class="quiet-button font-semibold" :disabled="recovering" @click="recoverReading">
         {{ locale === 'en' ? 'Recover reading (no new charge)' : '恢复本次解读（不会再次扣费）' }}
       </button>
@@ -58,6 +62,8 @@
       :remaining-quota="remainingQuota"
       :quota-total="quotaTotal"
       @send="handleSend"
+      @buy="paymentPanel?.openShop()"
+      @restore="paymentPanel?.openRestore()"
       @stop="handleStop"
       @change-skill="handleChangeSkill"
       @dismiss-error="chatStore.setError(null)"
@@ -67,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+const paymentPanel = ref<{ openShop: () => void; openRestore: () => void } | null>(null)
 const chatStore = useChatStore()
 const skillStore = useSkillStore()
 const { sendMessage, stopGeneration, recoverReading, recovering, remainingQuota, quotaTotal } = useChat()
@@ -75,6 +82,7 @@ useChatPersistence()
 const { t, locale } = useI18n()
 const choosingAgain = ref(false)
 const rememberContext = ref(false)
+const shareKnowledge = ref(false)
 
 const showSelection = computed(() => choosingAgain.value || (!skillStore.activeSkillId && chatStore.messages.length === 0))
 
@@ -96,6 +104,8 @@ const showSkillForm = computed(
 
 function handleSelectSkill(id: import('~/types/skill').SkillId) {
   choosingAgain.value = false
+  rememberContext.value = false
+  shareKnowledge.value = false
   skillStore.activateSkill(id)
 }
 
@@ -108,8 +118,8 @@ const autoStartKeys: Record<string, string> = {
   bazi: 'chat.autoStartBazi',
   astrology: 'chat.autoStartAstrology',
   tarot: 'chat.autoStartTarot',
-    bagua: 'chat.autoStartBagua',
-    fun: 'chat.autoStartFun',
+  bagua: 'chat.autoStartBagua',
+  fun: 'chat.autoStartFun',
 }
 
 function handleSkillSubmit(context: Record<string, string>) {
@@ -119,7 +129,11 @@ function handleSkillSubmit(context: Record<string, string>) {
     return
   }
   const name = t(`skill.${skillStore.activeSkillId}.name`)
-  chatStore.createSession(skillStore.activeSkillId!, context, name, rememberContext.value)
+  const question = rememberContext.value ? context.question?.trim() : ''
+  const title = question && !['未指定问题', 'Not specified'].includes(question) ? name + ' · ' + question.slice(0, 24) : name
+  const session = chatStore.createSession(skillStore.activeSkillId!, context, title, rememberContext.value)
+  session.shareKnowledge = shareKnowledge.value
+  shareKnowledge.value = false
   rememberContext.value = false
   for (const [key, value] of Object.entries(context)) {
     skillStore.setContext(key, value)
@@ -132,6 +146,10 @@ function handleSkillSubmit(context: Record<string, string>) {
 }
 
 async function handleSend(text: string) {
+  const session = chatStore.activeSession
+  if (session && session.title === activeSkillName.value && session.messages.length === 2) {
+    session.title += ' · ' + text.slice(0, 24)
+  }
   await sendMessage(text)
 }
 

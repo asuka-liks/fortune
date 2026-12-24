@@ -4,12 +4,14 @@ import { digest, BillingError } from '../../services/billing/ledger'
 import { onePayBalance, onePayConfig, settleOnePayConsumption } from '../../services/billing/onepay'
 import { getSkill } from '~/config/skills'
 import { searchWiki, formatWikiContext } from '~/server/knowledge/search'
-import { tryAutoIngest } from '~/server/knowledge/ingest'
+import { queueReview } from '~/server/knowledge/ingest'
+import { allowReview } from '~/server/knowledge/privacy'
 import { z } from 'zod'
 
 // 请求体校验 schema
 const chatRequestSchema = z.object({
   requestId: z.string().uuid(),
+  shareKnowledge: z.boolean().default(false),
   skillId: z.enum(['bazi', 'astrology', 'tarot', 'bagua', 'fun']),
   context: z.record(z.string().max(5000)).optional().default({}),
   messages: z.array(
@@ -158,8 +160,10 @@ export default defineEventHandler(async (event) => {
         completed = true
       }
       await eventStream.push('__DONE__')
-      tryAutoIngest(body.messages, body.skillId, retrievedPages, provider)
-        .catch(() => console.error('[WikiIngest] 自动收录失败'))
+      if (allowReview(process.env.WIKI_REVIEW_ENABLED, body.shareKnowledge)) {
+        void queueReview(body.messages, body.skillId, retrievedPages, provider)
+          .catch(() => console.error('[WikiIngest] 待审核建议写入失败'))
+      }
     } catch (error) {
       if (!completed && reservation) db.finish(reservation, false)
       if (!completed && onePayReading && wallet) {

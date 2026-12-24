@@ -12,6 +12,8 @@
       </span>
       <span v-else>
         {{ t('chat.quotaExhausted') }}
+        <button class="mx-2 min-h-9 underline" @click="$emit('buy')">{{ locale === 'en' ? 'Buy readings' : '购买次数' }}</button>
+        <button class="min-h-9 underline" @click="$emit('restore')">{{ locale === 'en' ? 'Restore' : '恢复额度' }}</button>
       </span>
     </div>
 
@@ -61,9 +63,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   send: [text: string]
   stop: []
+  buy: []
+  restore: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const inputText = ref('')
 const textareaRef = ref<HTMLTextAreaElement | null>(null)

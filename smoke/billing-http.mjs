@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { Ledger } from '../server/services/billing/ledger.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -65,6 +66,11 @@ test('构建产物的匿名账户、下单、签名通知和额度查询', { tim
     outgoing.end(body === undefined ? undefined : JSON.stringify(body))
   })
 
+  const home = await fetch(base + '/project/fortune/')
+  assert.equal(home.status, 200)
+  const html = await home.text()
+  assert.ok(html.includes('每日同一 IP 免费 3 次') && html.includes('八卦五行'))
+  assert.equal((await fetch(base + '/project/fortune/payment')).status, 200)
   const invalid = await api('/billing/account', { action: 'fake' })
   assert.equal(invalid.response.status, 400, '非法请求体应返回 400')
 
@@ -84,6 +90,20 @@ test('构建产物的匿名账户、下单、签名通知和额度查询', { tim
   assert.equal((await api('/fortune/recover', lookup)).response.status, 401)
   assert.equal((await api('/fortune/recover', { requestId: 'invalid' }, cookie)).response.status, 400)
   assert.equal((await api('/fortune/recover', lookup, cookie)).data.status, 'missing')
+  assert.equal((await api('/fortune/erase', { ids: [lookup.requestId] })).response.status, 401)
+  assert.equal((await api('/fortune/erase', { ids: [] }, cookie)).response.status, 400)
+  assert.equal((await api('/fortune/erase', { ids: [lookup.requestId] }, cookie)).data.erased, 0)
+  // 预置已确认的核销，恢复不需要 AI 或支付渠道凭证。
+  const fixture = new Ledger(join(temp, 'billing.sqlite'))
+  try {
+    const wallet = fixture.session(cookie.split('=')[1])
+    fixture.startOnePayReading(wallet.id, lookup.requestId)
+    fixture.saveOnePayReading(wallet.id, lookup.requestId, '完整解读')
+    fixture.deliverOnePayReading(wallet.id, lookup.requestId)
+  } finally { fixture.close() }
+  assert.deepEqual((await api('/fortune/recover', lookup, cookie)).data, { status: 'delivered', content: '完整解读' })
+  assert.equal((await api('/fortune/erase', { ids: [lookup.requestId] }, cookie)).data.erased, 1)
+  assert.equal((await api('/fortune/recover', lookup, cookie)).data.status, 'expired')
   const premature = await api('/payments/orders', orderBody('single'), cookie)
   assert.equal(premature.response.status, 400)
   assert.equal((await api('/billing/account', { action: 'confirm' }, cookie)).response.status, 200)

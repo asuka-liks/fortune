@@ -11,6 +11,7 @@ export const PACKAGES = [
 export const FREE_PER_DAY = 3
 export const INTERNAL_CREDIT_GRANT = 5
 export const RESERVATION_MS = 10 * 60_000
+const READING_RETENTION_MS = 7 * 86400_000
 const SESSION_MS = 365 * 24 * 3600_000
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryHash = (code: string) => digest(code.replaceAll('-', '').trim().toUpperCase())
@@ -93,6 +94,7 @@ export class Ledger {
         state TEXT NOT NULL CHECK(state IN ('generating','awaiting','delivered')),
         content TEXT, created_at INTEGER NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS reading_expiry ON onepay_readings(created_at) WHERE state='delivered' AND content IS NOT NULL;
       CREATE INDEX IF NOT EXISTS onepay_readings_wallet ON onepay_readings(wallet_id, state);
     `)
   }
@@ -165,7 +167,18 @@ export class Ledger {
     else if (row.wallet_id) this.db.prepare('UPDATE wallets SET credits=credits+1 WHERE id=?').run(row.wallet_id)
     this.db.prepare("UPDATE reservations SET state='released' WHERE id=?").run(row.id)
   }
+  private purgeReadings(now: number) {
+    this.db.prepare("UPDATE onepay_readings SET content=NULL WHERE state='delivered' AND content IS NOT NULL AND created_at<=?")
+      .run(now - READING_RETENTION_MS)
+  }
+  eraseReadings(walletId: string, ids: string[]) {
+    return this.transaction(() => {
+      const erase = this.db.prepare("UPDATE onepay_readings SET content=NULL WHERE wallet_id=? AND id=? AND state='delivered' AND content IS NOT NULL")
+      return ids.reduce((count, id) => count + Number(erase.run(walletId, id).changes), 0)
+    })
+  }
   private expire(now: number) {
+    this.purgeReadings(now)
     const rows = this.db.prepare("SELECT * FROM reservations WHERE state='reserved' AND expires_at<=?").all(now) as unknown as Reservation[]
     for (const row of rows) this.releaseRow(row)
     this.db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now)
@@ -238,6 +251,7 @@ export class Ledger {
     this.db.prepare('UPDATE onepay_purchases SET purchase_url=? WHERE id=? AND wallet_id=?').run(url, id, walletId)
   }
   onePayReading(walletId: string, id: string) {
+    this.purgeReadings(Date.now())
     return this.db.prepare('SELECT * FROM onepay_readings WHERE id=? AND wallet_id=?').get(id, walletId) as OnePayReading | undefined
   }
   startOnePayReading(walletId: string, id: string, now = Date.now()) {

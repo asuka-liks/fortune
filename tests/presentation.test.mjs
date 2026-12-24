@@ -6,8 +6,10 @@ import { h } from 'vue'
 
 test('两处复制按钮都显式传入展示的恢复码', () => {
   const source = readFileSync('components/payments/PaymentPanel.vue', 'utf8')
-  assert.deepEqual([...source.matchAll(/@click="(copyCode[^"]*)"/g)].map(m => m[1]),
-    ['copyCode(grantRecoveryCode)', 'copyCode(newCode)'])
+  assert.ok(source.includes('@click="copyCode(newCode)"'))
+  assert.ok(source.includes('@copy="copyCode"'))
+  const restore = readFileSync('components/payments/AccountRestore.vue', 'utf8')
+  assert.ok(restore.includes("$emit('copy', grantRecoveryCode)"))
 })
 
 test('AI 原始 HTML 只显示为文字，允许 Markdown 排版和 HTTPS 链接', async () => {

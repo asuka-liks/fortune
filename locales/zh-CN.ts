@@ -18,10 +18,10 @@ const zhCN: TranslationMap = {
   'chat.switch': '切换 →',
   'chat.dismiss': '关闭',
   'chat.inputPlaceholder': '输入你的问题...',
-  'chat.selectSkillFirst': '请先在左侧选择一种算命方式',
-  'chat.quotaRemaining': '剩余 {n} 次免费对话',
-  'chat.quotaExhausted': '免费次数已用完，敬请期待更新',
-  'chat.quotaExhaustedShort': '免费次数已用完',
+  'chat.selectSkillFirst': '此记录未保存表单资料，请切换方式开始新解读',
+  'chat.quotaRemaining': '剩余 {n} 次解读',
+  'chat.quotaExhausted': '次数已用完，可购买次数或恢复额度',
+  'chat.quotaExhaustedShort': '次数已用完',
   'chat.send': '发送',
   'chat.stop': '停止',
   'chat.emptyTitle': '开始你的算命之旅',
@@ -127,7 +127,7 @@ const zhCN: TranslationMap = {
   // ==================== 错误 ====================
   'error.createSession': '请先创建一个对话会话',
   'error.selectSkill': '请先选择一种算命方式',
-  'error.quotaExhausted': '免费对话次数已用完，敬请期待更新',
+  'error.quotaExhausted': '次数已用完，可购买次数或恢复额度',
   'error.retry': '请求失败，请重试',
 }
 

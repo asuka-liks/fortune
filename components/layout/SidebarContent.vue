@@ -30,8 +30,8 @@
             </button>
             <!-- 删除按钮，hover 时显示 -->
             <button
-              class="ml-0.5 shrink-0 rounded p-2 text-[#738077] opacity-0 transition-opacity hover:text-[#a84637] group-hover:opacity-100 focus:opacity-100"
-              :aria-label="`${t('chat.dismiss')} ${session.title}`"
+              class="ml-0.5 shrink-0 rounded p-2 text-[#738077] lg:opacity-0 transition-opacity hover:text-[#a84637] group-hover:opacity-100 focus:opacity-100"
+              :aria-label="(locale === 'en' ? 'Delete ' : '删除 ') + session.title"
               :disabled="chatStore.streamingId === session.id"
               @click="handleDelete(session.id)"
             >
@@ -67,9 +67,12 @@
 </template>
 
 <script setup lang="ts">
+import { useBillingStore } from '~/stores/billing.store'
 const chatStore = useChatStore()
 const skillStore = useSkillStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const baseURL = useRuntimeConfig().app.baseURL
+const billing = useBillingStore()
 const emit = defineEmits<{ selectSession: [] }>()
 
 // ---- 重命名 ----
@@ -100,7 +103,34 @@ function cancelRename() {
 }
 
 // ---- 删除 ----
-function handleDelete(id: string) {
+async function handleDelete(id: string) {
+  const session = chatStore.sessions.find(item => item.id === id)
+  if (!session || chatStore.streamingId === id) return
+  const en = locale.value === 'en'
+  if (session.pendingReading) {
+    window.alert(en ? 'Recover or dismiss the pending reading first.' : '请先恢复解读或明确放弃恢复。')
+    return
+  }
+  if (!window.confirm(en
+    ? billing.overview?.hasWallet ? 'Delete this chat and form data on this device? Also clear delivered OnePay text for the current account. Billing records stay intact.' : 'No credit account is active. Delete only the local copy?'
+    : billing.overview?.hasWallet ? '删除本机对话与表单资料，同时清除当前额度账户下对应的已交付一人付正文？账单记录将保留。' : '未连接额度账户，仅删除本机记录？')) return
+  const ids = billing.overview?.hasWallet ? session.messages.filter(m => m.role === 'user').map(m => m.id) : []
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const result = await fetch(baseURL + 'api/fortune/erase', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: ids.slice(i, i + 100) }),
+      })
+      if (result.status === 401) {
+        if (!window.confirm(en ? 'No credit account is active. Delete only the local copy?' : '当前没有额度账户，仅删除本机记录？')) return
+        break
+      }
+      if (!result.ok) throw new Error()
+    }
+  } catch {
+    if (!window.confirm(en ? 'Server cleanup failed. Delete only the local copy?' : '服务器清理失败，仅删除本机记录？')) return
+  }
+  if (chatStore.streamingId === id || session.pendingReading) return
   const wasActive = chatStore.activeSessionId === id
   chatStore.deleteSession(id)
   if (wasActive) skillStore.deactivateSkill()

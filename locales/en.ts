@@ -18,10 +18,10 @@ const en: TranslationMap = {
   'chat.switch': 'Switch →',
   'chat.dismiss': 'Dismiss',
   'chat.inputPlaceholder': 'Type your question...',
-  'chat.selectSkillFirst': 'Please select a fortune-telling mode first',
-  'chat.quotaRemaining': '{n} free conversations remaining',
-  'chat.quotaExhausted': 'Free conversations used up. Paid features coming soon.',
-  'chat.quotaExhaustedShort': 'No free conversations left',
+  'chat.selectSkillFirst': 'Form details were not saved. Switch methods to start a new reading.',
+  'chat.quotaRemaining': '{n} readings remaining',
+  'chat.quotaExhausted': 'No readings left. Buy or restore credits.',
+  'chat.quotaExhaustedShort': 'No readings left',
   'chat.send': 'Send',
   'chat.stop': 'Stop',
   'chat.emptyTitle': 'Begin Your Fortune Journey',
@@ -127,7 +127,7 @@ const en: TranslationMap = {
   // ==================== Errors ====================
   'error.createSession': 'Please create a conversation first',
   'error.selectSkill': 'Please select a fortune-telling mode first',
-  'error.quotaExhausted': 'Free conversations used up. Paid features coming soon.',
+  'error.quotaExhausted': 'No readings left. Buy or restore credits.',
   'error.retry': 'Request failed. Please try again.',
 }
 

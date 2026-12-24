@@ -82,6 +82,7 @@ export function useChat() {
         body: JSON.stringify({
           requestId: userMsg.id,
           skillId: session.skillId,
+          shareKnowledge: session.shareKnowledge === true,
           context,
           messages,
           provider: settingsStore.preferredProvider,
@@ -91,15 +92,14 @@ export function useChat() {
       })
 
       if (response.headers.get('X-Reading-Mode') === 'local' ||
-        (response.status >= 400 && response.status < 500 && response.status !== 409)) {
+        (!response.ok && response.status !== 409 && response.status !== 502 && response.status !== 504)) {
         delete session.pendingReading
       }
       if (!response.ok) {
         if (response.status === 402) {
           throw new Error(t('error.quotaExhausted'))
         }
-        const errText = await response.text()
-        throw new Error(errText || `Request failed (${response.status})`)
+        throw new Error(t('error.retry'))
       }
 
       // 读取 SSE 流（Nitro EventStream 格式：data: <content>\n\n）

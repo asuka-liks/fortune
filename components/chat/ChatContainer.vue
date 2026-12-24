@@ -35,6 +35,8 @@
       :remaining-quota="remainingQuota"
       :quota-total="quotaTotal"
       @send="$emit('send', $event)"
+      @buy="$emit('buy')"
+      @restore="$emit('restore')"
       @stop="$emit('stop')"
     />
   </div>
@@ -56,6 +58,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   send: [text: string]
   stop: []
+  buy: []
+  restore: []
   changeSkill: []
   dismissError: []
 }>()

@@ -34,6 +34,6 @@ export default defineEventHandler(async (event) => {
     const intent = db.startOnePayPurchase(wallet.id, body.packageId, skuId, callbackUrl ?? '', id)
     const entry = await onePayPurchase(config.key, wallet.id, intent.id, intent.sku_id, intent.callback_url)
     db.saveOnePayPurchaseUrl(wallet.id, id, entry.appUrl)
-    return { mode: 'onepay', ...entry }
+    return { mode: 'onepay', purchaseId: intent.id, ...entry }
   } catch (error) { billingError(error) }
 })

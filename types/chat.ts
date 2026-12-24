@@ -12,6 +12,7 @@ export interface ChatMessage {
 /** 发送到 /api/fortune/chat 的请求体 */
 export interface ChatRequest {
   requestId: string
+  shareKnowledge?: boolean
   skillId: string
   context: Record<string, string>
   messages: Array<{
@@ -29,6 +30,7 @@ export interface ChatSession {
   skillId: import('./skill').SkillId
   context?: Record<string, string>
   rememberContext: boolean
+  shareKnowledge?: boolean
   pendingReading?: { requestId: string; replyId: string }
   messages: ChatMessage[]
   createdAt: number

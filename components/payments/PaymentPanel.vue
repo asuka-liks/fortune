@@ -24,33 +24,13 @@
           <button class="quiet-button" :aria-label="copy.close" @click="show = false">✕</button>
         </div>
         <p v-if="error" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{{ error }}</p>
-        <form v-if="restoring" class="space-y-4" @submit.prevent="restore">
-          <p class="text-sm text-gray-600">{{ copy.restoreHelp }}</p>
-          <p v-if="grantCredits" class="border border-[#c6d4c7] bg-[#e9ebe4] p-3 text-sm text-[#1c302d]" role="status">
-            {{ copy.creditsAdded.replace('{n}', String(grantCredits)) }}
-          </p>
-          <div v-if="grantRecoveryCode" class="space-y-2 border border-[#d8d5c9] bg-[#fffefa] p-3 text-sm">
-            <p>{{ copy.newRecoveryHelp }}</p>
-            <pre class="whitespace-pre-wrap break-all font-mono">{{ grantRecoveryCode }}</pre>
-            <button type="button" class="min-h-11 text-[#a84637] underline" @click="copyCode(grantRecoveryCode)">{{ copied ? copy.copied : copy.copy }}</button>
-          </div>
-          <label class="block text-sm font-medium text-gray-700" for="recovery-input">{{ copy.code }}</label>
-          <textarea id="recovery-input" v-model="restoreCode" autocomplete="off" spellcheck="false" rows="3"
-            class="w-full rounded-lg border p-3 font-mono text-sm" :placeholder="copy.code" />
-          <button type="submit" class="min-h-11 w-full bg-[#a84637] py-3 text-white hover:bg-[#843428] disabled:opacity-50" :disabled="busy || !restoreCode.trim()">{{ copy.restore }}</button>
-          <button type="button" class="min-h-11 text-sm text-[#a84637] underline" @click="restoring = false; openShop()">{{ copy.back }}</button>
-        </form>
-        <div v-else-if="onePayCheckout" class="space-y-3 text-sm">
-          <p v-if="onePayConfirmed" class="rounded-lg bg-green-50 p-3 text-green-800" role="status">{{ copy.received }}</p>
-          <p class="text-gray-600">{{ copy.alipayCheckoutHelp }}</p>
-          <iframe :src="onePayCheckout.qrUrl" :title="copy.alipayQrTitle" referrerpolicy="no-referrer"
-            class="h-80 w-full rounded-lg border bg-white" />
-          <a :href="onePayCheckout.appUrl" class="block w-full bg-[#a84637] py-3 text-center font-medium text-white">{{ copy.openAlipay }}</a>
-          <a :href="onePayCheckout.qrUrl" target="_blank" rel="noopener noreferrer" class="block text-center text-[#a84637] underline">{{ copy.openQrPage }}</a>
-          <button class="min-h-11 w-full border border-[#1c302d] py-3 text-[#1c302d] disabled:opacity-50" :disabled="busy"
-            @click="run(async () => { await refresh() })">{{ copy.refreshBalance }}</button>
-          <button class="min-h-11 text-[#a84637] underline" @click="onePayCheckout = null">{{ copy.back }}</button>
-        </div>
+        <AccountRestore v-if="restoring" v-model="restoreCode" :copy="copy" :grant-credits="grantCredits"
+          :grant-recovery-code="grantRecoveryCode" :copied="copied" :busy="busy"
+          @copy="copyCode" @back="openShop" @restore="restore" />
+        <AlipayCheckout v-else-if="onePayCheckout" :one-pay-checkout="onePayCheckout"
+          :balance="overview?.onePayUnavailable ? undefined : overview?.quota.onepay"
+          :english="localeStore.locale === 'en'" :copy="copy" :busy="busy"
+          @refresh="run(() => refresh())" @back="onePayCheckout = null" />
         <div v-else class="space-y-4">
           <p class="text-sm text-gray-600">{{ copy.rules }}</p>
           <p v-if="!overview?.enabled" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{{ copy.unavailable }}</p>
@@ -67,15 +47,7 @@
             </label>
           </div>
           <button v-else-if="overview?.hasWallet" class="min-h-11 text-xs text-[#a84637] underline" :disabled="busy" @click="rotate">{{ copy.replaceCode }}</button>
-          <fieldset class="grid grid-cols-3 gap-2">
-            <legend class="sr-only">{{ copy.package }}</legend>
-            <label v-for="pack in overview?.packages ?? []" :key="pack.id" class="cursor-pointer border p-3 text-center"
-              :class="selected === pack.id ? 'border-[#a84637] bg-[#f4e6e0] ring-1 ring-[#a84637]' : 'border-[#d8d5c9]'">
-              <input v-model="selected" type="radio" name="reading-package" :value="pack.id" class="sr-only">
-              <span class="block text-lg font-bold text-[#1c302d]">¥{{ (pack.amountFen / 100).toFixed(pack.amountFen % 100 ? 2 : 0) }}</span>
-              <span class="text-xs text-gray-600">{{ pack.credits }} {{ copy.credits }}</span>
-            </label>
-          </fieldset>
+          <PackagePicker v-model="selected" :copy="copy" :packages="overview?.packages ?? []" />
           <label class="block text-sm text-gray-700">{{ copy.method }}
             <select v-model="channel" class="mt-1 w-full rounded-lg border p-2">
               <option value="alipay" :disabled="!overview?.channels.alipayPackages.includes(selected)">{{ copy.alipay }}</option>
@@ -116,7 +88,7 @@ const copy = computed(() => localeStore.locale === 'en' ? {
   code: 'Recovery code', creditsAdded: '{n} readings added to this browser.',
   newRecoveryHelp: 'Save this recovery code to keep your readings if you clear browser data or switch devices.',
   refreshAfterGrant: 'Readings were added, but the balance could not refresh. Use Refresh balance to check.',
-  back: 'Back to packages', rules: 'One complete AI reply uses one credit, including follow-ups. Failed or cancelled readings return the credit. Daily free credits are used first. Purchased credits do not expire.',
+  back: 'Back to packages', rules: 'One complete AI reply uses one credit, including follow-ups. If confirmation is interrupted, use Recover reading to check the result. Daily free credits are used first. Purchased credits do not expire.',
   unavailable: 'Payments are not open yet. Existing credits can still be restored and used.',
   saveTitle: 'Save your recovery code before paying', saveHelp: 'This code is shown only now. Anyone with it can use your credits. Keep it privately; it is needed after switching devices or clearing browser data.',
   copy: 'Copy recovery code', copied: 'Copied', saved: 'I have saved this code somewhere safe.', replaceCode: 'Generate a new recovery code',
@@ -138,7 +110,7 @@ const copy = computed(() => localeStore.locale === 'en' ? {
   code: '恢复码', creditsAdded: '已为当前浏览器增加 {n} 次解读额度。',
   newRecoveryHelp: '请保存此恢复码。清除浏览器数据或更换设备后，可凭它找回额度。',
   refreshAfterGrant: '次数已到账，但余额刷新失败。请点击“刷新余额”查看。',
-  back: '返回购买', rules: '每条完整 AI 回复扣 1 次，追问也计次；生成失败或取消返还次数。优先使用每日免费额度，已购次数不过期。',
+  back: '返回购买', rules: '每条完整 AI 回复扣 1 次，追问也计次；扣次确认中断时，请用「恢复本次解读」核对结果。优先使用每日免费额度，已购次数不过期。',
   unavailable: '支付暂未开放，已有次数仍可恢复和使用。',
   saveTitle: '付款前请保存恢复码', saveHelp: '恢复码仅在此时展示。持有码的人可以使用你的额度，请私下保存。换设备或清除浏览器数据后，需要凭此码找回。',
   copy: '复制恢复码', copied: '已复制', saved: '我已将恢复码保存在安全的位置。', replaceCode: '生成新的恢复码',
@@ -158,8 +130,7 @@ const show = ref(false), restoring = ref(false), busy = ref(false), checking = r
 const error = ref(''), newCode = ref(''), restoreCode = ref(''), savedCheck = ref(false), copied = ref(false)
 const grantCredits = ref(0), grantRecoveryCode = ref('')
 const selected = ref('dozen'), channel = ref<'alipay' | 'wxpay'>('alipay'), inWeChat = ref(false)
-const onePayCheckout = ref<{ appUrl: string; qrUrl: string; balanceBefore: number } | null>(null)
-const onePayConfirmed = ref(false)
+const onePayCheckout = ref<{ purchaseId: string; appUrl: string; qrUrl: string } | null>(null)
 const canPurchase = computed(() => channel.value === 'alipay'
   ? !!overview.value?.channels.alipayPackages.includes(selected.value)
   : !!overview.value?.channels.wxpay && inWeChat.value)
@@ -179,12 +150,15 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 async function refresh(force = false) {
   await billing.refresh(base, force)
   if (!overview.value) return
-  if (onePayCheckout.value && overview.value.quota.onepay > onePayCheckout.value.balanceBefore) onePayConfirmed.value = true
   if (channel.value === 'alipay' && !overview.value.channels.alipayPackages.includes(selected.value) &&
       overview.value.channels.wxpay && inWeChat.value) channel.value = 'wxpay'
 }
 async function action(body: Record<string, string>) {
   const result = await api<{ recoveryCode: string | null; saved: boolean; grantedCredits?: number }>('api/billing/account', body)
+  if (body.action === 'recover' && !result.grantedCredits) {
+    newCode.value = ''
+    purchaseIntent = null
+  }
   if (result.recoveryCode) { newCode.value = result.recoveryCode; savedCheck.value = false; copied.value = false }
   if (result.grantedCredits) {
     try { await refresh(true) } catch { error.value = copy.value.refreshAfterGrant }
@@ -202,6 +176,8 @@ async function openShop() {
   await run(async () => { await refresh(); if (!overview.value?.hasWallet) await action({ action: 'create' }) })
 }
 function openRestore() {
+  onePayCheckout.value = null
+  restoreCode.value = ''
   show.value = true; restoring.value = true
   grantCredits.value = 0; grantRecoveryCode.value = ''
 }
@@ -240,7 +216,7 @@ async function purchase() {
       purchaseIntent = { packageId: selected.value, channel: channel.value, requestId: crypto.randomUUID() }
     }
     const result = await api<
-      { mode: 'onepay'; appUrl: string; qrUrl: string } | { mode: 'form'; orderId: string; action: string; fields: Record<string, string> }
+      { mode: 'onepay'; purchaseId: string; appUrl: string; qrUrl: string } | { mode: 'form'; orderId: string; action: string; fields: Record<string, string> }
     >('api/payments/orders', {
       ...purchaseIntent,
     })
@@ -248,8 +224,7 @@ async function purchase() {
     if (result.mode === 'onepay') {
       sessionStorage.removeItem('fortune-payment-order')
       activeOrder.value = ''
-      onePayCheckout.value = { appUrl: result.appUrl, qrUrl: result.qrUrl, balanceBefore: overview.value?.quota.onepay ?? 0 }
-      onePayConfirmed.value = false
+      onePayCheckout.value = result
       checkoutPollCount = 0
       return
     }
@@ -275,7 +250,13 @@ async function checkOrder() {
   } catch (e) { error.value = e instanceof Error ? e.message : copy.value.failed }
   finally { checking.value = false }
 }
-watch(show, visible => { if (!visible) onePayCheckout.value = null })
+watch(show, visible => {
+  if (!visible) {
+    onePayCheckout.value = null
+    restoreCode.value = ''
+    grantRecoveryCode.value = ''
+  }
+})
 onMounted(async () => {
   inWeChat.value = /MicroMessenger/i.test(navigator.userAgent)
   try {
@@ -286,7 +267,7 @@ onMounted(async () => {
   } catch (e) { error.value = e instanceof Error ? e.message : copy.value.failed }
   timer = setInterval(() => {
     if (document.hidden) return
-    if (onePayCheckout.value && checkoutPollCount++ < 80) {
+    if (onePayCheckout.value && show.value && checkoutPollCount++ < 80) {
       void refresh().catch(() => {})
     } else if (activeOrder.value && orderStatus.value === 'pending' && pollCount++ < 40) void checkOrder()
     else if (props.returnedFromPayment && pollCount++ < 12) {
@@ -295,4 +276,5 @@ onMounted(async () => {
   }, 15_000)
 })
 onBeforeUnmount(() => clearInterval(timer))
+defineExpose({ openShop, openRestore })
 </script>
