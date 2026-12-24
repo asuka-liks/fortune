@@ -57,7 +57,7 @@
             <p class="font-semibold text-amber-900">{{ copy.saveTitle }}</p>
             <p class="text-xs text-amber-800">{{ copy.saveHelp }}</p>
             <pre class="whitespace-pre-wrap break-all rounded bg-white p-3 font-mono text-sm text-gray-900">{{ newCode }}</pre>
-            <button class="min-h-11 text-sm text-[#a84637] underline" @click="copyCode">{{ copied ? copy.copied : copy.copy }}</button>
+            <button class="min-h-11 text-sm text-[#a84637] underline" @click="copyCode(newCode)">{{ copied ? copy.copied : copy.copy }}</button>
             <label class="flex items-start gap-2 pt-2 text-sm text-gray-700">
               <input v-model="savedCheck" type="checkbox" class="mt-1" :disabled="busy" @change="confirmSaved">
               {{ copy.saved }}
@@ -230,7 +230,7 @@ async function restore() {
     if (activeOrder.value) await checkOrder()
   })
 }
-async function copyCode(code = newCode.value) {
+async function copyCode(code: string) {
   try { await navigator.clipboard.writeText(code); copied.value = true }
   catch { error.value = copy.value.copyFailed }
 }
