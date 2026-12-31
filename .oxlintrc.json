@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "oxc",
+    "unicorn",
+    "typescript",
+    "vue"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": [
+    "node_modules/",
+    "coverage/",
+    ".nuxt/",
+    ".output/",
+    ".data/",
+    ".secrets/",
+    ".claude/",
+    "dist/",
+    "public/"
+  ],
+  "env": {
+    "builtin": true,
+    "node": true
+  },
+  "rules": {
+    "no-unused-vars": "warn",
+    "no-control-regex": "warn",
+    "no-fallthrough": "error",
+    "no-debugger": "warn"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.{js,mjs,cjs,jsx}"
+      ],
+      "rules": {
+        "no-undef": "error"
+      }
+    }
+  ]
+}

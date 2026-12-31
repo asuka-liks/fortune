@@ -4,6 +4,7 @@
   "type": "module",
   "engines": { "node": ">=22.18.0 <23" },
   "scripts": {
+    "lint": "oxlint .",
     "dev": "nuxt dev",
     "build": "nuxt build",
     "generate": "nuxt generate",
@@ -22,6 +23,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "oxlint": "1.100.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "typescript": "^5.8.0"
   }
